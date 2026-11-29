@@ -258,6 +258,21 @@ in room cleans; zone ids are the `zid`s.
 `coverage_poly`, `dirt`, `clutter`, `escape_events` (optional),
 `operatingMode_coverage_poly`, `deltas`. Examples from 2026-11-08: Litter Box
 zone run 14 cells (0.2 m²), Hallway 347–841 cells.
+- `escape_events.geometry.list` items are `{pose: [x, y, heading], event}`,
+  with events such as `brush_stall_detected`, `wheel_dropped`,
+  `stasis_detected`, `visual_stasis_detected`, `start_stuck`, `start_evade`.
+- `clutter` is a multipolygon of areas the robot treated as cluttered; in
+  practice the chair legs around the dining tables.
+- **Coverage per room (Sweep, 2026-11-29):** rasterise each room outline at
+  the coverage cell size, leave out floor under recognised tables, and count a
+  cell as cleaned if it or a neighbour was covered (the grids don't align
+  exactly). The 11/8 mapping run covered 93–100% of every room, so the room
+  outlines are reachable floor. Room cleans then missed the same spots almost
+  every time: about 1 m² on the left side of the Entrance Hallway (81–85%
+  covered in every clean) and a strip on the right side of the Hallway; the
+  top of the Hallway had 23 escape events in one whole-house clean. Sweep
+  records each clean's per-room coverage and marks "often missed" floor
+  (missed in ≥75% of at least 3 recent completed cleans of the room).
 
 **Avoidance.** Each mission record's `odoaFeats` lists the camera-avoidance
 level per object class (`litter_box`, `pet_waste`, `cables`, `socks`, …;

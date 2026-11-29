@@ -217,6 +217,46 @@ ScrollView {
                     StatLine { label: qsTr("Brush stalls"); value: Fmt.number(page.selected && page.selected.stats ? page.selected.stats.brushStalls : null) }
                     StatLine { label: qsTr("Bin emptied"); value: Fmt.number(page.selected && page.selected.stats ? page.selected.stats.evacs : null) }
                 }
+                // How much of each room this clean covered (from the map).
+                Label {
+                    visible: !!(page.selected && page.selected.coverage)
+                    text: qsTr("Coverage")
+                    color: Ui.muted
+                    font.pixelSize: 12
+                    Layout.topMargin: 6
+                }
+                Repeater {
+                    model: page.selected && page.selected.coverage ? page.selected.coverage.rooms : []
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: modelData.name; color: Ui.text; Layout.preferredWidth: 150; elide: Text.ElideRight }
+                        Rectangle {
+                            Layout.preferredWidth: 90
+                            height: 6
+                            radius: 3
+                            color: Ui.border
+                            Rectangle { width: parent.width * Math.max(0, Math.min(100, modelData.pct || 0)) / 100; height: parent.height; radius: 3; color: modelData.pct >= 90 ? Ui.good : modelData.pct >= 75 ? Ui.warn : Ui.bad }
+                        }
+                        Label { text: qsTr("%1%").arg(modelData.pct); color: Ui.text; Layout.preferredWidth: 40 }
+                        Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            color: Ui.muted
+                            font.pixelSize: 12
+                            text: modelData.missed.length && modelData.pct < 98 ? qsTr("missed %1 (%2 m²)").arg(modelData.missed[0].where).arg(Number(modelData.missed[0].areaM2).toLocaleString(Qt.locale(), 'f', 1)) : ""
+                        }
+                    }
+                }
+                Label {
+                    visible: !!(page.selected && page.selected.lostMap)
+                    text: qsTr("The robot didn't recognise the map during this clean, so coverage can't be measured.")
+                    color: Ui.warn
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    font.pixelSize: 12
+                }
                 Label {
                     visible: page.selected && page.selected.end && !page.selected.countersEnd
                     text: qsTr("Counters for this mission are still being collected.")

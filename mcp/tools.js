@@ -75,6 +75,7 @@ function missionLine (m) {
     rooms: (m.rooms || []).map((r) => r.name || r.id),
     errors: (m.errors || []).map((e) => e.text || e.code || e),
     review: m.review ? (m.review.verdict || null) : null,
+    coverage: m.coverage ? m.coverage.rooms.map((r) => `${r.name} ${r.pct}%${r.missed.length && r.pct < 98 ? ` (missed ${r.missed[0].where})` : ''}`) : undefined,
     lost: m.lostMap ? 'the robot did not recognise the map and cleaned elsewhere (usually too dark)' : undefined
   };
 }

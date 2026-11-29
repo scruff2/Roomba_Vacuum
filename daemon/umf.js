@@ -89,7 +89,7 @@ function parseCoverage (umf) {
     cells: geom.coordinates || [],
     areaM2: Math.round((geom.coordinates || []).length * area[0] * area[1] * 10) / 10,
     dirt: (dirt && dirt.geometry && dirt.geometry.coordinates) || [],
-    escapes: ((escapes && escapes.geometry && escapes.geometry.list) || []).map((e) => (Array.isArray(e) ? e.slice(0, 2) : e && e.coordinates ? e.coordinates.slice(0, 2) : null)).filter(Boolean)
+    escapes: ((escapes && escapes.geometry && escapes.geometry.list) || []).map((e) => (Array.isArray(e) ? e.slice(0, 2) : e && Array.isArray(e.pose) ? e.pose.slice(0, 2) : e && e.coordinates ? e.coordinates.slice(0, 2) : null)).filter(Boolean)
   };
 }
 

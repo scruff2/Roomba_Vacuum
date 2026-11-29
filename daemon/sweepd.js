@@ -23,6 +23,7 @@ const maintenance = require('./maintenance');
 const insights = require('./insights');
 const { Cloud } = require('./cloud');
 const umf = require('./umf');
+const gaps = require('./gaps');
 
 const VERSION = '0.6.0';
 const PORT = Number(process.env.SWEEP_PORT) || 8099;
@@ -135,6 +136,63 @@ async function refreshHistory () {
     // Only speak up about recent cleans, not old history seen for the first time.
     if (flag && Date.now() - m.start < 12 * 3600000) reportLostMap(m);
   }
+  await analysePendingCoverage();
+}
+
+// ---------- coverage per room ----------
+// Which rooms a clean was meant to cover: null for the whole house, [] when
+// it only cleaned zones (nothing to measure).
+function scopeOf (m) {
+  if (!m.rooms || !m.rooms.length) return null;
+  return m.rooms.map((r) => String(r.id)).filter((k) => !k.startsWith('z'));
+}
+function onSavedMap (m, map) {
+  return !!(map && m.end && m.cloud && m.cloud.version && !m.lostMap && m.cloud.pmapId === map.id);
+}
+
+// Measure each clean that has map data but no coverage yet, oldest first.
+// Only cleans from the last 12 hours are announced in the log.
+async function analysePendingCoverage () {
+  const map = mapData();
+  if (!map) return;
+  const pending = store.missions({ limit: 60 })
+    .filter((m) => onSavedMap(m, map) && !m.coverage && (scopeOf(m) === null || scopeOf(m).length))
+    .sort((a, b) => a.start - b.start);
+  for (const m of pending) {
+    try {
+      const cov = await coverageFor(m.id);
+      const roomsCov = gaps.roomCoverage(map, cov, scopeOf(m), mapView());
+      const fresh = store.mission(m.id);
+      fresh.coverage = { mapVersion: map.version, rooms: gaps.compact(roomsCov) };
+      store.saveMission(fresh);
+      gapsCache = null;
+      if (Date.now() - m.start < 12 * 3600000 && roomsCov.length) {
+        const chronic = await currentGaps();
+        const early = m.result === 'completed' ? '' : ' (stopped early)';
+        record('coverage', `Coverage${early}: ${gaps.summary(roomsCov, chronic, cov.cell[0])}`, { id: m.id });
+      }
+    } catch (e) { log.error(`coverage for ${m.id}:`, e.message); }
+  }
+}
+
+// Spots missed in most completed cleans (the last 20 measured), cached until
+// a new clean is measured or the map changes.
+let gapsCache = null;
+async function currentGaps () {
+  const map = mapData();
+  if (!map) return { cell: null, rooms: [] };
+  const runs = store.missions({ limit: 80 })
+    .filter((m) => onSavedMap(m, map) && m.coverage && m.result === 'completed')
+    .slice(0, 20);
+  const key = `${map.version}|${JSON.stringify(mapView())}|${runs.map((m) => m.id).join(',')}`;
+  if (gapsCache && gapsCache.key === key) return gapsCache.value;
+  const loaded = [];
+  for (const m of runs) {
+    try { loaded.push({ rooms: scopeOf(m) || [], cov: await coverageFor(m.id) }); } catch (e) {}
+  }
+  const value = gaps.chronicGaps(map, loaded, mapView());
+  gapsCache = { key, value };
+  return value;
 }
 
 // The robot cleaned on a brand-new map instead of the saved one: it didn't
@@ -152,7 +210,7 @@ async function coverageFor (missionId) {
   const m = store.mission(missionId);
   if (!m) throw Object.assign(new Error('unknown mission'), { status: 404 });
   if (!m.cloud || !m.cloud.version) throw Object.assign(new Error('no cloud map for this mission yet'), { status: 404 });
-  const file = path.join(CLOUD_CACHE, `coverage-${m.cloud.version}.json`);
+  const file = path.join(CLOUD_CACHE, `coverage2-${m.cloud.version}.json`);
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
   const cov = umf.parseCoverage(await cloud.umf(cfg.blid, m.cloud.pmapId, m.cloud.version));
   fs.mkdirSync(CLOUD_CACHE, { recursive: true });
@@ -681,10 +739,13 @@ route('POST', /^\/api\/routines\/([\w-]+)\/clean$/, async (req, body, [id]) => {
   if (!r) throw Object.assign(new Error('unknown routine'), { status: 404 });
   return cleanRoomList(r.rooms, r.name);
 });
-route('GET', /^\/api\/map$/, () => {
+route('GET', /^\/api\/map$/, async () => {
   const missions = store.missions({ limit: 40 }).filter((m) => m.end && m.cloud && m.cloud.version)
-    .map(withRoomNames).map((m) => ({ id: m.id, start: m.start, rooms: m.rooms || [], result: m.result, verdict: m.review ? m.review.verdict : null, sqft: m.sqft || null }));
+    .map(withRoomNames).map((m) => ({ id: m.id, start: m.start, rooms: m.rooms || [], result: m.result, verdict: m.review ? m.review.verdict : null, sqft: m.sqft || null, lostMap: !!m.lostMap, coverage: m.coverage ? m.coverage.rooms : null }));
+  let missed = { cell: null, rooms: [] };
+  try { missed = await currentGaps(); } catch (e) { log.error('missed spots:', e.message); }
   return {
+    gaps: missed,
     cloud: cloud ? cloud.status() : { configured: false },
     map: mapData(),
     view: mapView(),
@@ -703,6 +764,7 @@ route('PUT', /^\/api\/map\/view$/, (req, body) => {
   if (body.rotate != null) v.rotate = ((Math.round(Number(body.rotate)) % 4) + 4) % 4;
   if (body.mirror != null) v.mirror = !!body.mirror;
   store.set('mapView', v);
+  gapsCache = null;
   return v;
 });
 

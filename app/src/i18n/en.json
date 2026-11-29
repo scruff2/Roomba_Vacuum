@@ -14,5 +14,9 @@
   "The robot holds %n schedule(s): %1 from Sweep, %2 from the iRobot app. They run even when this laptop is off.": {
     "one": "The robot holds %n schedule: %1 from Sweep, %2 from the iRobot app. It runs even when this laptop is off.",
     "other": "The robot holds %n schedules: %1 from Sweep, %2 from the iRobot app. They run even when this laptop is off."
+  },
+  "Often missed: %1 (in most of the last %n clean(s))": {
+    "one": "Often missed: %1 (in most of the last %n clean)",
+    "other": "Often missed: %1 (in most of the last %n cleans)"
   }
 }

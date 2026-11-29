@@ -5,7 +5,8 @@ import QtQuick.Layouts
 import "Format.js" as Fmt
 
 // The robot's saved map from iRobot's cloud: rooms, zones, doors, objects
-// and the dock, with click-to-clean and a per-mission coverage overlay.
+// and the dock, with click-to-clean, a per-mission coverage overlay and the
+// spots the robot keeps missing.
 Item {
     id: page
     Material.roundedScale: theme.radius
@@ -18,6 +19,7 @@ Item {
     property var coverage: null
     property string coverageId: ""
     property bool loading: false
+    property bool showGaps: true
     property string error: ""
 
     // Pan/zoom on top of the fitted view.
@@ -26,6 +28,19 @@ Item {
     property real panY: 0
 
     readonly property bool canClean: daemon.online && !!daemon.status.connected && !daemon.status.active
+    readonly property var gapRooms: {
+        const out = {};
+        for (const r of (info && info.gaps && info.gaps.rooms) || []) out[r.key] = r;
+        return out;
+    }
+    // Per-room coverage of the clean shown in the Coverage box.
+    readonly property var shownCoverage: {
+        const ms = (info && info.missions) || [];
+        const m = ms.find((x) => x.id === page.coverageId);
+        const out = {};
+        for (const r of (m && m.coverage) || []) out[r.key] = r;
+        return out;
+    }
     readonly property var roomInfo: {
         const out = {};
         for (const r of (info && info.rooms) || []) out[r.key] = r;
@@ -92,7 +107,7 @@ Item {
     Component.onCompleted: load()
     Connections {
         target: daemon
-        function onLogAdded(entry) { if (entry.kind === "rooms" && page.visible) page.load(); }
+        function onLogAdded(entry) { if ((entry.kind === "rooms" || entry.kind === "coverage") && page.visible) page.load(); }
     }
     Shortcut { sequence: "C"; enabled: page.visible && page.selected.length > 0 && page.canClean; onActivated: page.clean() }
     Shortcut { sequence: "Esc"; enabled: page.visible && page.selected.length > 0; onActivated: { page.selected = []; canvas.requestPaint(); } }
@@ -285,6 +300,19 @@ Item {
                         }
                     }
 
+                    // Spots missed in most cleans.
+                    const g = page.info && page.info.gaps;
+                    if (page.showGaps && g && g.cell) {
+                        const gw = g.cell * t.s;
+                        ctx.fillStyle = Ui.bad;
+                        ctx.globalAlpha = 0.6;
+                        for (const r of g.rooms) for (const p of r.patches) for (const c of p.cells) {
+                            const s = page.toScreen(t, c[0], c[1]);
+                            ctx.fillRect(s[0] - gw / 2, s[1] - gw / 2, Math.max(1, gw), Math.max(1, gw));
+                        }
+                        ctx.globalAlpha = 1;
+                    }
+
                     // Objects the robot recognised (faint when iRobot hides them).
                     for (const o of map.objects) {
                         if (!o.polygon.length) continue;
@@ -409,6 +437,47 @@ Item {
                         color: Ui.muted
                         font.pixelSize: 12
                     }
+                    Label {
+                        readonly property var c: page.shownCoverage[page.hoverKey]
+                        visible: !!c && c.pct != null
+                        text: c ? (c.missed.length && c.pct < 98 ? qsTr("This clean: %1% covered, missed %2").arg(c.pct).arg(c.missed[0].where) : qsTr("This clean: %1% covered").arg(c.pct)) : ""
+                        color: Ui.text
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        readonly property var g: page.gapRooms[page.hoverKey]
+                        visible: !!g
+                        text: g ? qsTr("Often missed: %1 (in most of the last %n clean(s))", "", g.runs).arg(g.patches.map((p) => p.where).join(", ")) : ""
+                        color: Ui.bad
+                        font.pixelSize: 12
+                    }
+                }
+            }
+
+            // Missed-spots switch and key
+            Rectangle {
+                visible: !!page.info && !!page.info.gaps && page.info.gaps.rooms.length > 0
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.margins: 12
+                width: gapRow.implicitWidth + 16
+                height: gapRow.implicitHeight + 6
+                radius: Math.min(6, theme.radius)
+                color: Ui.panelRaised
+                border.color: Ui.border
+                RowLayout {
+                    id: gapRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    CheckBox {
+                        id: gapBox
+                        checked: page.showGaps
+                        onToggled: { page.showGaps = checked; canvas.requestPaint(); }
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Floor missed in at least 3 of every 4 recent cleans of that room. Furniture is left out.")
+                    }
+                    Rectangle { width: 12; height: 12; color: Ui.bad; opacity: 0.7 }
+                    Label { text: qsTr("Often missed"); color: Ui.text; font.pixelSize: 12 }
                 }
             }
 
